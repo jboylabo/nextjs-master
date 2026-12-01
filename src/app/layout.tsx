@@ -35,6 +35,7 @@ export default function RootLayout({ children, auth }: LayoutProps<"/">) {
               <Link href="/shop/clothes/tops">キャッチオール</Link>
               <Link href="/guide">オプショナル</Link>
               <Link href="/about">ルートグループ</Link>
+              <Link href="/server-actions">Server Actions</Link>
               <Link href="/login" className="nav-cta">
                 ログイン・モーダル
               </Link>

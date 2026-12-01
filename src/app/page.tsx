@@ -49,6 +49,13 @@ const examples = [
       "Client Component のレンダリングエラーを app/error.tsx で捕捉する例です。",
     tag: "error.tsx",
   },
+  {
+    href: "/server-actions",
+    title: "Server Actions + CRUD",
+    description:
+      "use server、useActionState、use cache、Drizzle + SQLite を組み合わせた例です。",
+    tag: "use server",
+  },
 ];
 
 export default function Home() {
