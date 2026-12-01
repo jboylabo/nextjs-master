@@ -4,7 +4,129 @@
 
 > 重要: Next.js 16 では `middleware.ts` が `proxy.ts` へ改名され、`params` / `searchParams` は Promise、`error.tsx` の回復関数は `retry()` です。旧バージョンの記事や AI の知識と異なる場合があります。
 
-## 1. ルーティングの基本モデル
+## 1. URLとセグメントの基本用語
+
+Next.js のルーティングを理解するには、まず URL の各部と用語を押さえると分かりやすいです。
+
+### URLの構成
+
+次のURLを例にします。
+
+```txt
+https://example.com/shop/clothes/tops?sort=asc#reviews
+```
+
+| 部分 | 例 | 意味 |
+| --- | --- | --- |
+| スキーム | `https` | 通信方法。通常は `https` |
+| ホスト | `example.com` | サイトの場所。ドメインとも呼ばれる |
+| パス | `/shop/clothes/tops` | サイト内のどの画面・資源かを表す部分 |
+| クエリ文字列 | `?sort=asc` | 絞り込みや並び順などの追加情報 |
+| フラグメント | `#reviews` | ページ内位置。通常はブラウザ内で使われ、サーバーには送られない |
+
+### セグメントとは
+
+**セグメント**は、URLパスを `/` で区切った1つ1つの部分です。
+
+```txt
+/shop/clothes/tops
+```
+
+この場合のセグメントは次の3つです。
+
+```txt
+shop
+clothes
+tops
+```
+
+App Router では、このURLセグメントに対応するようにフォルダを作ります。
+
+```txt
+src/app/shop/clothes/tops/page.tsx
+```
+
+ただし、実務では商品カテゴリの深さが固定とは限りません。そのため、次のような **可変のセグメント** を用意できます。
+
+```txt
+src/app/shop/[...slug]/page.tsx
+```
+
+重要なのは、`[...]` が「複数ネストするディレクトリ」そのものを意味するわけではない点です。`[...slug]` は、**URLパスの残りのセグメントをすべて配列として受け取る** という意味です。
+
+### パスパラメータとクエリパラメータ
+
+次のURLを例にします。
+
+```txt
+/shop/clothes/tops?sort=price&page=2
+```
+
+| 種類 | 例 | Next.jsでの受け取り方 |
+| --- | --- | --- |
+| パスパラメータ | `clothes`, `tops` | `params` |
+| クエリパラメータ | `sort=price`, `page=2` | `searchParams` |
+
+パスパラメータは「どの商品・記事・ページか」という対象そのものを表すことが多いです。クエリパラメータは、並び順、ページ番号、検索条件など、表示方法を変える追加情報に使われることが多いです。
+
+### スラッグとは
+
+**スラッグ（slug）**は、記事や商品などをURLで識別するための短い文字列です。
+
+```txt
+/blog/dynamic-routes
+```
+
+この例では `dynamic-routes` がスラッグです。一般に、英小文字、数字、ハイフンのようなURLに安全な文字で作られます。`slug` という名前はNext.js専用ではなく、Web開発で広く使われる名前です。`[id]` や `[post]` のように、内容に合わせた別名を付けても構いません。
+
+### ルートとネストとは
+
+**ルート**は、URLとそれを処理するコードの組み合わせです。たとえば `/blog/dynamic-routes` というURLを `src/app/blog/[slug]/page.tsx` が処理する場合、この一連の対応をルートと呼びます。
+
+**ネスト**は、URLやUIが親子関係になっていることです。
+
+```txt
+/blog/dynamic-routes
+```
+
+このURLでは `dynamic-routes` が `blog` の下にネストしています。App RouterではフォルダのネストがURLのネストに対応し、各階層の `layout.tsx` が子孫のページを包みます。
+
+### Catch-allという表現
+
+`[...slug]` は英語で **catch-all segment** と呼ばれます。「残りを全部捕まえる」という意味です。
+
+| ファイル | 一致するURL | `params.slug` |
+| --- | --- | --- |
+| `shop/[...slug]/page.tsx` | `/shop/clothes` | `['clothes']` |
+| `shop/[...slug]/page.tsx` | `/shop/clothes/tops` | `['clothes', 'tops']` |
+| `guide/[[...slug]]/page.tsx` | `/guide` | `undefined` |
+| `guide/[[...slug]]/page.tsx` | `/guide/routing/modal` | `['routing', 'modal']` |
+
+`[[...slug]]` は optional catch-all で、セグメントが0個のURLにも一致します。
+
+### Soft NavigationとHard Navigation
+
+モーダルの例で出てくる用語です。
+
+| 用語 | 意味 | このプロジェクトでの挙動 |
+| --- | --- | --- |
+| Soft Navigation | ブラウザ内でクライアントサイド遷移すること | `/login` に遷移してもモーダルとして表示される |
+| Hard Navigation | ページ全体を読み込み直すこと。直接アクセスやリロードなど | `/login` が通常ページとして表示される |
+
+Intercepting Routes は、Soft Navigation の時だけ別ルートを現在の文脈に重ねる仕組みです。
+
+### よく見るHTTPステータスコード
+
+| コード | 意味 | このプロジェクトでの例 |
+| --- | --- | --- |
+| `200` | 成功 | `/blog` の表示 |
+| `307` | 一時的なリダイレクト | `/legacy-blog` から `/blog` への転送 |
+| `404` | 対象が見つからない | `/unknown-path` |
+| `500` | サーバー側の予期しないエラー | Error Boundaryで捕捉できない重大な障害など |
+
+ストリーミングが始まった後に `notFound()` が発生した場合、HTML上は Not Found UI が表示されてもステータスコードが `200` になることがあります。これはNext.jsの仕様上の挙動です。
+
+## 2. ルーティングの基本モデル
 
 App Router では `src/app` 内のフォルダが URL のセグメントになります。ただし、フォルダを作っただけでは公開されません。`page.tsx` または `route.ts` を置いた時点で公開ルートになります。
 
@@ -27,7 +149,7 @@ layout.tsx
 
 実際には `error.tsx` は Error Boundary、`loading.tsx` は Suspense Boundary です。`error.tsx` は同じセグメントの `layout.tsx` 自体のエラーは捕捉しないため、ルートレイアウトの致命的なエラーには `global-error.tsx` を使います。
 
-## 2. トップレベルの配置
+## 3. トップレベルの配置
 
 このプロジェクトは `src` ディレクトリを使う構成です。
 
@@ -44,7 +166,7 @@ nextjs-master/
 
 `src` を使わない構成なら `proxy.ts` はプロジェクトルートに置きます。このプロジェクトでは `app` が `src/app` なので、Proxy は `src/proxy.ts` です。
 
-## 3. ルーティング用の特殊ファイル
+## 4. ルーティング用の特殊ファイル
 
 | ファイル | 役割 |
 | --- | --- |
@@ -57,7 +179,7 @@ nextjs-master/
 | `route.ts` | API などの HTTP エンドポイント |
 | `default.tsx` | Parallel Route のスロットが現在 URL に一致しない時のフォールバック |
 
-## 4. ダイナミックルーティング
+## 5. ダイナミックルーティング
 
 ### 単一セグメント: `[slug]`
 
@@ -92,7 +214,7 @@ src/app/guide/[[...slug]]/page.tsx
 
 `/guide` にも `/guide/routing/basic` にも一致します。パラメータがない時は `undefined` です。
 
-## 5. ルートグループとプライベートフォルダ
+## 6. ルートグループとプライベートフォルダ
 
 この2つは名前が似た印象を受けますが、目的はまったく異なります。
 
@@ -118,7 +240,7 @@ src/app/blog/_components/   # blog 専用 UI
 
 App Router では `page.tsx` などの特殊ファイル以外はそもそも公開されませんが、`_` を付けると意図が明確になり、将来の Next.js 特殊ファイル名との衝突も避けやすくなります。
 
-## 6. Parallel Routes + Intercepting Routes のモーダル
+## 7. Parallel Routes + Intercepting Routes のモーダル
 
 「モーダルをURLで共有したい」「一覧の文脈を残したまま詳細だけ重ねたい」場合は、Parallel Routes と Intercepting Routes を組み合わせます。
 
@@ -162,7 +284,7 @@ export default function RootLayout({ children, auth }: LayoutProps<'/'>) {
 
 ここでいう「プライベート」は認証の意味ではありません。モーダル部品を置く `src/app/_components` は、ルーティングされないプライベートフォルダの例です。
 
-## 7. `proxy.ts`
+## 8. `proxy.ts`
 
 Next.js 16 では Middleware が Proxy へ改名されました。リクエストがページやAPIに到達する前に、リダイレクト、リライト、ヘッダー変更などを行います。
 
@@ -173,7 +295,7 @@ Next.js 16 では Middleware が Proxy へ改名されました。リクエス�
 
 Proxy は便利ですが、重いデータ取得や完全な認可処理を置く場所ではありません。認証・認可は各 Server Function や Data Access Layer でも必ず検証してください。また `matcher` を設定しないと静的アセットにも実行されるため、必要なパスだけに絞るのが推奨です。
 
-## 8. エラーページと Not Found ページの配置
+## 9. エラーページと Not Found ページの配置
 
 このプロジェクトでは次のように配置しています。
 
@@ -193,7 +315,7 @@ src/app/blog/[slug]/not-found.tsx    # 記事が見つからない時専用の 4
 
 Next.js 16 の `error.tsx` では、従来の `reset()` ではなく基本的に `retry()` を使います。`error` は `unknown` なので、`instanceof Error` などで絞り込んでから扱います。
 
-## 9. このプロジェクトで試せる URL
+## 10. このプロジェクトで試せる URL
 
 | URL | 確認できること |
 | --- | --- |
@@ -210,7 +332,7 @@ Next.js 16 の `error.tsx` では、従来の `reset()` ではなく基本的に
 | `/error-demo` | `error.tsx` による Error Boundary の fallback |
 | `/unknown-path` | ルートの `not-found.tsx` |
 
-## 10. 参考リンク
+## 11. 参考リンク
 
 - [Project structure and organization](https://nextjs.org/docs/app/getting-started/project-structure)
 - [Dynamic Route Segments](https://nextjs.org/docs/app/api-reference/file-conventions/dynamic-routes)
